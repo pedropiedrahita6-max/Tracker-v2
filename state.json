@@ -1,1 +1,5 @@
-{}
+{
+  "https://www.example-store.com/product/12345": {
+    "error": "could not load"
+  }
+}
