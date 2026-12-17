@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Price watch</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Price watch">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#4fb3e8">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--sky:light-dark(#4fb3e8,#163a5c);--card:light-dark(#f3f8fc,#12233a);--line:light-dark(#d6e6f2,#24405f);--mute:light-dark(#4a5d75,#9db3c9);--acc:#ff7a1a;--ok:light-dark(#0f7a43,#4fd18a);--bad:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sky);padding:calc(18px + env(safe-area-inset-top)) 18px 22px;color:light-dark(#10223a,#fff)}
+h1{font-size:34px;line-height:1.05;margin:0;font-weight:700}
+.sub{margin:4px 0 0;font-size:15px;opacity:.85}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.fig{background:rgb(255 255 255/.25);border-radius:14px;padding:10px 12px}
+@media (prefers-color-scheme:dark){.fig{background:rgb(0 0 0/.25)}}
+.fig b{display:block;font-size:26px;line-height:1.1}
+.fig small{font-size:13px;opacity:.85}
+main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px;color:inherit;text-decoration:none}
+.card.hit{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+h2{font-size:18px;margin:0;line-height:1.25}
+.host{font-size:13px;color:var(--mute)}
+.price{font-size:32px;font-weight:700;line-height:1.1;margin-top:10px}
+.chg{font-size:15px;font-weight:600;margin-left:8px}
+.down{color:var(--ok)}.up{color:var(--bad)}
+.chip{font-size:12px;font-weight:700;padding:4px 9px;border-radius:99px;white-space:nowrap;background:var(--line)}
+.chip.ok{background:var(--ok);color:#fff}.chip.bad{background:var(--bad);color:#fff}
+.meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+svg{display:block;width:100%;height:46px;margin-top:10px}
+.bar{display:flex;gap:10px;margin:4px 0 14px}
+button,a.btn{flex:1;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:inherit;font:600 15px/1 inherit;display:flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+.empty{border:2px dashed var(--line);border-radius:16px;padding:24px;text-align:center;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Price watch</h1>
+  <p class="sub" id="upd">Loading prices…</p>
+  <div class="figs">
+    <div class="fig"><b id="fN">–</b><small>Watching</small></div>
+    <div class="fig"><b id="fHit">–</b><small>At target</small></div>
+    <div class="fig"><b id="fDrop">–</b><small>Dropped today</small></div>
+  </div>
+</header>
+<main>
+  <div class="bar"><button id="refresh" type="button">Refresh</button><a class="btn" id="edit" href="#" target="_blank" rel="noopener">Edit watchlist</a></div>
+  <div id="list"></div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const m=n=>n==null?'—':'$'+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const ago=iso=>{if(!iso)return 'never';const s=(Date.now()-new Date(iso))/1000;return s<90?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':Math.round(s/86400)+' d ago'};
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return ''}};
+const safe=u=>/^https:\/\//i.test(u||'')?u:'#';
+
+// "Edit watchlist" opens the file on GitHub (works for https://<user>.github.io/<repo>/)
+{const o=location.hostname.split('.')[0],r=location.pathname.split('/').filter(Boolean)[0];
+ $('edit').href=location.hostname.endsWith('github.io')&&r?`https://github.com/${o}/${r}/edit/main/watchlist.json`:'https://github.com';}
+
+function spark(h){
+  if(!h||h.length<2)return '';
+  const v=h.map(x=>x[1]),lo=Math.min(...v),hi=Math.max(...v),W=300,H=46,p=4;
+  const pts=v.map((y,i)=>`${(i/(v.length-1)*(W-2*p)+p).toFixed(1)},${(hi===lo?H/2:H-p-(y-lo)/(hi-lo)*(H-2*p)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+}
+
+async function load(){
+  $('upd').textContent='Loading prices…';
+  try{
+    const t='?t='+Date.now();
+    const [w,s]=await Promise.all([fetch('watchlist.json'+t).then(r=>r.json()),fetch('state.json'+t).then(r=>r.ok?r.json():{}).catch(()=>({}))]);
+    const items=(w.items||[]).filter(i=>i.url&&!i.paused).map(i=>({...i,...(s[i.url]||{}),name:i.name||i.url,target:i.target}));
+    const today=new Date().toDateString();
+    let hit=0,drop=0,latest=null;
+    $('list').innerHTML=items.length?items.map(it=>{
+      const h=it.history||[],prev=h.length>1?h[h.length-2][1]:null;
+      const isHit=it.price!=null&&it.target!=null&&it.price<=it.target;if(isHit)hit++;
+      const last=h[h.length-1];if(prev!=null&&last&&last[1]<prev&&new Date(last[0]).toDateString()===today)drop++;
+      if(it.checked&&(!latest||it.checked>latest))latest=it.checked;
+      const ch=prev!=null&&it.price!=null?it.price-prev:null;
+      const chip=it.error?`<span class="chip bad">${esc(it.error)}</span>`:isHit?'<span class="chip ok">At target</span>':it.in_stock===false?'<span class="chip bad">Out of stock</span>':'';
+      return `<a class="card ${isHit?'hit':''}" href="${esc(safe(it.url))}" target="_blank" rel="noopener">
+        <div class="row"><div><h2>${esc(it.name)}</h2><div class="host">${esc(host(it.url))}</div></div>${chip}</div>
+        <div class="price">${m(it.price)}${ch?`<span class="chg ${ch<0?'down':'up'}">${ch<0?'▼':'▲'} ${m(Math.abs(ch))}</span>`:''}</div>
+        <div class="meta"><span>Target ${m(it.target)}</span><span>Low ${m(it.low)}</span><span>High ${m(it.high)}</span><span>Checked ${esc(ago(it.checked))}</span></div>
+        ${spark(h)}</a>`;
+    }).join(''):'<div class="empty">No items yet. Tap Edit watchlist to add product links.</div>';
+    $('fN').textContent=items.length;$('fHit').textContent=hit;$('fDrop').textContent=drop;
+    $('upd').textContent=latest?'Last check '+ago(latest)+' · tap an item to open the store':'Waiting for the first check';
+  }catch(e){$('upd').textContent='Could not load prices. Pull to refresh or tap Refresh.'}
+}
+$('refresh').addEventListener('click',load);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+setInterval(load,60000);
+load();
+}
+</script>
+</body>
+</html>

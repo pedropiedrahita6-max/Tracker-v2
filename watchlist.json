@@ -1,0 +1,16 @@
+{
+  "check_every_seconds": 300,
+  "items": [
+    {
+      "name": "Example: running shoes",
+      "url": "https://www.example-store.com/product/12345",
+      "target": 110.00
+    },
+    {
+      "name": "Example: headphones",
+      "url": "https://www.example-store.com/product/67890",
+      "target": 250.00,
+      "paused": true
+    }
+  ]
+}
